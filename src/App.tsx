@@ -99,7 +99,7 @@ export default function App() {
                   <div className="inline-block mt-0.5">
                     <div className="inline-flex items-center gap-1.5 bg-purple-50/80 border border-purple-100 text-purple-700 py-1 px-2.5 rounded-lg text-xs font-semibold tracking-wide shadow-xs bg-white">
                       <Sparkles className="w-3.5 h-3.5 text-purple-500 shrink-0" />
-                      <span>Admissions Open for Batch 2026-2027</span>
+                      <span>Admissions Open for Batch 2027-2028</span>
                     </div>
                   </div>
 

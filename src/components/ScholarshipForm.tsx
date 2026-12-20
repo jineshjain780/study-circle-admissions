@@ -197,9 +197,11 @@ export default function ScholarshipForm({
 
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(
-          payload?.error || "Could not submit your registration. Please try again."
-        );
+        const fallbackMsg =
+          response.status === 404
+            ? "Registration endpoint (/api/scholarship) not found on this server (404). Make sure api/scholarship.ts is deployed."
+            : `Could not submit your registration (HTTP ${response.status}). Please try again.`;
+        throw new Error(payload?.error || fallbackMsg);
       }
 
       setSubmittedData(payload as ScholarshipRegistration);

@@ -1,48 +1,97 @@
-# Setup Real-Time Sync to Google Sheets (Option A)
+# Setup Real-Time Sync to Google Sheets (Admissions + Scholarship Test)
 
-This applet is pre-configured to automatically save student inquiries directly to your **Google Sheets** in real-time as soon as they are submitted!
+This app automatically saves **both** Admissions Inquiries and **CBSE Scholarship Test** registrations directly to your **same Google Sheet** in real time—no extra webhook URL or new secret needed!
 
-To do this, we use a simple **Google Apps Script Webhook**. It requires **no Google Developers account or Firebase config**, is 100% free, and takes under 2 minutes to set up.
-
----
-
-## 🛠️ Setup Instructions (2 Minutes)
-
-### Step 1: Create your Google Sheet
-1. Open [Google Sheets](https://sheets.google.com) and create a new blank spreadsheet.
-2. In the first sheet, add these columns in row 1 (from **A1** to **J1**):
-   * **Col A:** `Inquiry ID`
-   * **Col B:** `Date (IST)`
-   * **Col C:** `Time (IST)`
-   * **Col D:** `Student Name`
-   * **Col E:** `Mobile Number`
-   * **Col F:** `Academic Standard`
-   * **Col G:** `Academic Board`
-   * **Col H:** `Academic Stream`
-   * **Col I:** `Preferred Centers`
-   * **Col J:** `Sync Status`
+- **Tab 1 (First sheet):** Admissions Inquiries *(unchanged)*
+- **Tab 2 (`Scholarship Test`):** Auto-created with headers on the very first Scholarship Test submission
 
 ---
 
-### Step 2: Add the Apps Script Code
-1. In your Google Sheet menu, click on **Extensions** > **Apps Script**.
-2. Delete any existing code in the editor, and paste the following snippet:
+## 🛠️ Setup / Update Instructions (2 Minutes)
+
+### Step 1: Verify Your Sheet Headers
+
+**First Tab (Admissions Inquiries — A1 to J1):**
+* **Col A:** `Inquiry ID`
+* **Col B:** `Date (IST)`
+* **Col C:** `Time (IST)`
+* **Col D:** `Student Name`
+* **Col E:** `Mobile Number`
+* **Col F:** `Academic Standard`
+* **Col G:** `Academic Board`
+* **Col H:** `Academic Stream`
+* **Col I:** `Preferred Centers`
+* **Col J:** `Sync Status`
+
+**Second Tab (`Scholarship Test` — auto-created if missing, A1 to I1):**
+* **Col A:** `Registration ID`
+* **Col B:** `Date (IST)`
+* **Col C:** `Time (IST)`
+* **Col D:** `Student Name`
+* **Col E:** `Mobile Number`
+* **Col F:** `Standard`
+* **Col G:** `School Name (CBSE)`
+* **Col H:** `Board Confirmation`
+* **Col I:** `Sync Status`
+
+---
+
+### Step 2: Update the Apps Script Code
+1. Open your existing Google Sheet and click **Extensions** > **Apps Script**.
+2. Replace everything in the editor with this snippet:
 
 ```javascript
 function doPost(e) {
   try {
-    // 1. Open the active spreadsheet
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheets()[0]; // Use the first tab
-    
-    // 2. Parse the submitted inquiry data
     var data = JSON.parse(e.postData.contents);
-    
-    // 3. Append the new row to the sheet
+
+    // Route Scholarship Test registrations to a dedicated "Scholarship Test" tab
+    if (data.type === "scholarship") {
+      var tabName = "Scholarship Test";
+      var schSheet = ss.getSheetByName(tabName);
+
+      if (!schSheet) {
+        schSheet = ss.insertSheet(tabName);
+      }
+
+      if (schSheet.getLastRow() === 0) {
+        schSheet.appendRow([
+          "Registration ID",
+          "Date (IST)",
+          "Time (IST)",
+          "Student Name",
+          "Mobile Number",
+          "Standard",
+          "School Name (CBSE)",
+          "Board Confirmation",
+          "Sync Status"
+        ]);
+        schSheet.setFrozenRows(1);
+      }
+
+      schSheet.appendRow([
+        data.id,
+        data.date || "",
+        data.time || "",
+        data.name,
+        data.mobile,
+        data.standard,
+        data.school,
+        data.eligibility || data.board || "CBSE (Surat)",
+        "Synced"
+      ]);
+
+      return ContentService.createTextOutput(JSON.stringify({ success: true, tab: tabName }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Default: Admissions Inquiries go to the first tab (unchanged)
+    var sheet = ss.getSheets()[0];
     sheet.appendRow([
       data.id,
-      data.date,
-      data.time,
+      data.date || "",
+      data.time || "",
       data.name,
       data.mobile,
       data.standard,
@@ -51,10 +100,10 @@ function doPost(e) {
       data.centers,
       "Synced"
     ]);
-    
-    return ContentService.createTextOutput(JSON.stringify({ success: true }))
+
+    return ContentService.createTextOutput(JSON.stringify({ success: true, tab: sheet.getName() }))
       .setMimeType(ContentService.MimeType.JSON);
-      
+
   } catch (err) {
     return ContentService.createTextOutput(JSON.stringify({ success: false, error: err.toString() }))
       .setMimeType(ContentService.MimeType.JSON);
@@ -64,23 +113,14 @@ function doPost(e) {
 
 ---
 
-### Step 3: Deploy as a Web App (Webhook)
-1. At the top right of the Apps Script page, click the blue **Deploy** button > select **New deployment** (or **Manage deployments** if you are updating an existing one).
-2. Click the gear icon next to "Select type" and choose **Web app**.
-3. Configure the settings exactly as follows:
-   * **Description:** `Study Circle Leads Webhook`
-   * **Execute as:** `Me (your-email@gmail.com)`
-   * **Who has access:** `Anyone`  *(This is critical so your website can post leads!)*
-4. Click **Deploy**.
-   * ⚠️ **IF YOU ARE UPDATING AN EXISTING DEPLOYMENT:** You **MUST** select **New version** in the deployment dialog to apply your edits, otherwise Google Sheets will continue to run the old code!
-5. Google may show an authorization prompt. Click **Authorize Access**, choose your Google account, click **Advanced** (at the bottom) and click **Go to Untitled project (unsafe)** to approve the script permissions.
-6. Copy the **Web app URL** provided in the success dialog (it will look like `https://script.google.com/macros/s/.../exec`).
+### Step 3: Deploy a New Version (Keep the Same URL)
+1. Click **Deploy** > **Manage deployments** (if already deployed) or **New deployment** (if setting up fresh).
+2. Click the **Edit (pencil)** icon on your existing Web app deployment.
+3. Under **Version**, select **New version** *(critical — otherwise Google Sheets keeps running the old code!)*.
+4. Confirm **Execute as:** `Me` and **Who has access:** `Anyone`.
+5. Click **Deploy**. Your existing `GOOGLE_SHEETS_WEBHOOK_URL` secret continues to work with zero changes.
 
 ---
 
-### Step 4: Add the URL to AI Studio Secrets
-1. Go to the **Settings** / **Secrets** menu in AI Studio.
-2. Add a new secret named:
-   `GOOGLE_SHEETS_WEBHOOK_URL`
-3. Paste the Web app URL you copied in Step 3 as the value.
-4. Refresh or deploy! Any new inquiry submitted will instantly auto-populate your Google Sheet!
+### Direct Shareable Scholarship Test Link
+You can send students directly to the Scholarship Test form by appending `?scholarship=true` to your live app URL.

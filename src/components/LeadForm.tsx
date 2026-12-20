@@ -154,31 +154,18 @@ export default function LeadForm({ onSuccess }: LeadFormProps) {
     setError("");
 
     try {
-      const response = await fetch(
-  "https://script.google.com/macros/s/AKfycbx6_UH_1pqL7roPsqO6QiFL-3A01Ck6tK2bICwRx1ye7-0GmNhbgLzhpkI2t4KB8iPT/exec",
-  {
-    method: "POST",
-    headers: {
-      "Content-Type": "text/plain;charset=utf-8",
-    },
-    body: JSON.stringify({
-      id: Date.now(),
-      timestamp: new Date().toISOString(),
-      name,
-      mobile,
-      standard,
-      board:
-        standard === "9th" || standard === "10th"
-          ? board
-          : null,
-      stream:
-        standard === "11th" || standard === "12th"
-          ? stream
-          : null,
-      centers,
-    }),
-  }
-);
+      const response = await fetch("/api/inquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          mobile,
+          standard,
+          board: (standard === "9th" || standard === "10th") ? board : null,
+          stream: (standard === "11th" || standard === "12th") ? stream : null,
+          centers
+        })
+      });
 
       if (!response.ok) {
         throw new Error("Failed to submit inquiry. Please try again.");
@@ -239,15 +226,22 @@ export default function LeadForm({ onSuccess }: LeadFormProps) {
   return (
     <div id="lead-form-container" className="bg-white rounded-3xl p-6 md:p-8 shadow-xl border border-gray-100 flex flex-col justify-start">
       
+      {/* Form Heading */}
+      <div className="mb-3 pb-2.5 border-b border-gray-100">
+        <h2 id="lead-form-heading" className="font-display text-lg md:text-xl font-bold text-gray-900 tracking-tight">
+          Inquiry Form
+        </h2>
+      </div>
+
       {/* Progress Section */}
       <div>
-        <div className="flex justify-between items-center text-xs font-medium text-gray-500 mb-2.5 font-mono">
+        <div className="flex justify-between items-center text-xs font-medium text-gray-500 mb-2 font-mono">
           <span className="bg-purple-50 text-purple-600 px-3 py-1 rounded-full">{getCurrentStepLabel()}</span>
           <span>Step {actualStepIndex} of {totalSteps}</span>
         </div>
         
         {/* Progress Bar */}
-        <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden mb-5">
+        <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden mb-4">
           <motion.div 
             initial={{ width: "0%" }}
             animate={{ width: `${progressPercent}%` }}

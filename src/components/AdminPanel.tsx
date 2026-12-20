@@ -7,7 +7,7 @@ import {
   initAuth, 
   getAccessToken 
 } from "../lib/firebase";
-import { Inquiry, SheetConfig } from "../types";
+import { Inquiry, ScholarshipRegistration, SheetConfig } from "../types";
 import { 
   Check, 
   Database, 
@@ -90,7 +90,9 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   
   // Data management states
+  const [activeTab, setActiveTab] = useState<"admissions" | "scholarship">("admissions");
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const [scholarships, setScholarships] = useState<ScholarshipRegistration[]>([]);
   const [sheetConfig, setSheetConfig] = useState<SheetConfig>({ spreadsheetId: null, spreadsheetUrl: null });
   const [isSyncing, setIsSyncing] = useState(false);
   const [isCreatingSheet, setIsCreatingSheet] = useState(false);
@@ -101,7 +103,7 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
   const [filterStd, setFilterStd] = useState<string>("all");
   const [filterSync, setFilterSync] = useState<string>("all");
 
-  // Load inquiries and config from server
+  // Load inquiries, scholarship registrations, and config from server
   const loadServerData = async () => {
     try {
       const responseInquiries = await fetch("/api/inquiries");
@@ -109,7 +111,13 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
         const data = await responseInquiries.json();
         setInquiries(data);
       }
-      
+
+      const responseScholarships = await fetch("/api/scholarship");
+      if (responseScholarships.ok) {
+        const schData = await responseScholarships.json();
+        setScholarships(schData);
+      }
+
       const responseConfig = await fetch("/api/config");
       if (responseConfig.ok) {
         const config = await responseConfig.json();
@@ -398,6 +406,49 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
     document.body.removeChild(link);
   };
 
+  // Download all scholarship registrations as local CSV file
+  const handleDownloadScholarshipCSV = () => {
+    if (scholarships.length === 0) return;
+
+    const headers = [
+      "Registration ID",
+      "Date (IST)",
+      "Time (IST)",
+      "Student Name",
+      "Mobile Number",
+      "Standard",
+      "School Name (CBSE)",
+      "Board Confirmation",
+      "Sync Status",
+    ];
+    const rows = scholarships.map((reg) => {
+      const formatted = formatISTDateAndTime(reg.timestamp);
+      return [
+        reg.id,
+        reg.date || formatted.date,
+        reg.time || formatted.time,
+        `"${reg.name.replace(/"/g, '""')}"`,
+        reg.mobile,
+        reg.standard,
+        `"${reg.school.replace(/"/g, '""')}"`,
+        "CBSE (Surat)",
+        reg.status,
+      ];
+    });
+
+    const csvContent =
+      "data:text/csv;charset=utf-8," +
+      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `study_circle_scholarship_${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   // Filter & Search logic
   const filteredInquiries = inquiries.filter(inq => {
     const matchesSearch = 
@@ -407,6 +458,17 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
     const matchesStd = filterStd === "all" || inq.standard === filterStd;
     const matchesSync = filterSync === "all" || inq.status === filterSync;
 
+    return matchesSearch && matchesStd && matchesSync;
+  });
+
+  const filteredScholarships = scholarships.filter(reg => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch =
+      reg.name.toLowerCase().includes(q) ||
+      reg.mobile.includes(searchQuery) ||
+      reg.school.toLowerCase().includes(q);
+    const matchesStd = filterStd === "all" || reg.standard === filterStd;
+    const matchesSync = filterSync === "all" || reg.status === filterSync;
     return matchesSearch && matchesStd && matchesSync;
   });
 
@@ -629,15 +691,51 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
 
           </div>
 
-          {/* Inquiries Table Container and Controls */}
+          {/* Response Log Table Container with Admissions / Scholarship Test Tabs */}
           <div className="bg-white rounded-3xl border border-gray-100 shadow-md p-6">
             
             {/* Table Action Controls */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-              <h3 className="text-lg font-bold text-gray-950 flex items-center gap-2">
-                <Database className="w-5 h-5 text-purple-600" />
-                <span>Admissions Response Log</span>
-              </h3>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <h3 className="text-lg font-bold text-gray-950 flex items-center gap-2 whitespace-nowrap">
+                  <Database className="w-5 h-5 text-purple-600" />
+                  <span>Response Log</span>
+                </h3>
+
+                {/* Segmented Tab Control */}
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-fit">
+                  <button
+                    id="admin-tab-admissions"
+                    type="button"
+                    onClick={() => {
+                      setActiveTab("admissions");
+                      setFilterStd("all");
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      activeTab === "admissions"
+                        ? "bg-white text-purple-700 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Admissions ({inquiries.length})
+                  </button>
+                  <button
+                    id="admin-tab-scholarship"
+                    type="button"
+                    onClick={() => {
+                      setActiveTab("scholarship");
+                      setFilterStd("all");
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      activeTab === "scholarship"
+                        ? "bg-white text-purple-700 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Scholarship Test ({scholarships.length})
+                  </button>
+                </div>
+              </div>
               
               <div className="flex flex-wrap items-center gap-3">
                 
@@ -647,10 +745,14 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
                   <input
                     id="table-search"
                     type="text"
-                    placeholder="Search by name or mobile..."
+                    placeholder={
+                      activeTab === "scholarship"
+                        ? "Search name, mobile, school..."
+                        : "Search by name or mobile..."
+                    }
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9.5 pr-4 py-2 bg-gray-50 focus:bg-white text-sm text-gray-900 border border-gray-150 rounded-xl focus:outline-none focus:border-purple-600 focus:ring-4 focus:ring-purple-100 transition max-w-[220px]"
+                    className="pl-9.5 pr-4 py-2 bg-gray-50 focus:bg-white text-sm text-gray-900 border border-gray-150 rounded-xl focus:outline-none focus:border-purple-600 focus:ring-4 focus:ring-purple-100 transition max-w-[230px]"
                   />
                 </div>
 
@@ -662,10 +764,11 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
                   className="px-3 py-2 bg-gray-50 border border-gray-150 rounded-xl text-xs sm:text-sm text-gray-700 outline-none focus:border-purple-600 focus:ring-4 focus:ring-purple-100 transition"
                 >
                   <option value="all">All Standards</option>
+                  {activeTab === "scholarship" && <option value="8th">8th</option>}
                   <option value="9th">9th</option>
                   <option value="10th">10th</option>
                   <option value="11th">11th</option>
-                  <option value="12th">12th</option>
+                  {activeTab === "admissions" && <option value="12th">12th</option>}
                 </select>
 
                 {/* Filter Sync Status */}
@@ -683,8 +786,16 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
                 {/* Local CSV Extract */}
                 <button
                   id="btn-download-csv"
-                  onClick={handleDownloadCSV}
-                  disabled={inquiries.length === 0}
+                  onClick={
+                    activeTab === "scholarship"
+                      ? handleDownloadScholarshipCSV
+                      : handleDownloadCSV
+                  }
+                  disabled={
+                    activeTab === "scholarship"
+                      ? scholarships.length === 0
+                      : inquiries.length === 0
+                  }
                   className="px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs sm:text-sm font-semibold rounded-xl border border-purple-100 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                   title="Download responses as CSV"
                 >
@@ -695,65 +806,128 @@ export default function AdminPanel({ onBackToLanding }: AdminPanelProps) {
               </div>
             </div>
 
-            {/* Inquiries List Table */}
-            <div className="overflow-x-auto -mx-6 sm:mx-0">
-              <table id="inquiries-data-table" className="w-full text-left text-sm font-sans border-collapse">
-                <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50/50 text-gray-500 font-medium text-xs font-mono uppercase tracking-wider">
-                    <th className="py-3 px-6">Date/Time (IST)</th>
-                    <th className="py-3 px-6">Name</th>
-                    <th className="py-3 px-6">Mobile Number</th>
-                    <th className="py-3 px-6">Standard</th>
-                    <th className="py-3 px-6">Stream</th>
-                    <th className="py-3 px-6">Preferred Centers</th>
-                    <th className="py-3 px-6 text-center">Sync Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {filteredInquiries.length > 0 ? (
-                    filteredInquiries.map((inq) => (
-                      <tr id={`row-${inq.id}`} key={inq.id} className="hover:bg-gray-50/50 transition duration-150 text-gray-700">
-                        <td className="py-4 px-6 font-mono text-xs whitespace-nowrap text-gray-400">
-                          {formatISTDateAndTime(inq.timestamp).formatted}
-                        </td>
-                        <td className="py-4 px-6 font-semibold text-gray-900 capitalize">{inq.name}</td>
-                        <td className="py-4 px-6 font-mono text-sm font-medium">{inq.mobile}</td>
-                        <td className="py-4 px-6">
-                          <span className="px-2.5 py-1 bg-purple-50 text-purple-700 rounded-full text-xs font-semibold">{inq.standard}</span>
-                        </td>
-                        <td className="py-4 px-6">
-                          {inq.stream ? (
-                            <span className="px-2.5 py-1 bg-purple-50 text-purple-700 rounded-full text-xs font-semibold">{inq.stream}</span>
-                          ) : (
-                            <span className="text-xs text-gray-400 font-mono">—</span>
-                          )}
-                        </td>
-                        <td className="py-4 px-6 text-xs max-w-xs truncate" title={inq.centers.join(", ")}>
-                          {inq.centers.join(", ")}
-                        </td>
-                        <td className="py-4 px-6 text-center">
-                          {inq.status === "synced" ? (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-green-50 text-green-700 rounded-full text-xs font-bold border border-green-100">
-                              <Check className="w-3.5 h-3.5" /> Synced
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-bold border border-amber-100">
-                              <AlertCircle className="w-3.5 h-3.5 animate-pulse" /> Pending
-                            </span>
-                          )}
+            {activeTab === "admissions" ? (
+              /* Inquiries List Table */
+              <div className="overflow-x-auto -mx-6 sm:mx-0">
+                <table id="inquiries-data-table" className="w-full text-left text-sm font-sans border-collapse">
+                  <thead>
+                    <tr className="border-b border-gray-100 bg-gray-50/50 text-gray-500 font-medium text-xs font-mono uppercase tracking-wider">
+                      <th className="py-3 px-6">Date/Time (IST)</th>
+                      <th className="py-3 px-6">Name</th>
+                      <th className="py-3 px-6">Mobile Number</th>
+                      <th className="py-3 px-6">Standard</th>
+                      <th className="py-3 px-6">Stream</th>
+                      <th className="py-3 px-6">Preferred Centers</th>
+                      <th className="py-3 px-6 text-center">Sync Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {filteredInquiries.length > 0 ? (
+                      filteredInquiries.map((inq) => (
+                        <tr id={`row-${inq.id}`} key={inq.id} className="hover:bg-gray-50/50 transition duration-150 text-gray-700">
+                          <td className="py-4 px-6 font-mono text-xs whitespace-nowrap text-gray-400 tabular-nums">
+                            {formatISTDateAndTime(inq.timestamp).formatted}
+                          </td>
+                          <td className="py-4 px-6 font-semibold text-gray-900 capitalize">{inq.name}</td>
+                          <td className="py-4 px-6 font-mono text-sm font-medium tabular-nums">{inq.mobile}</td>
+                          <td className="py-4 px-6">
+                            <span className="text-xs font-semibold text-purple-700">{inq.standard}</span>
+                          </td>
+                          <td className="py-4 px-6">
+                            {inq.stream ? (
+                              <span className="text-xs font-medium text-gray-700">{inq.stream}</span>
+                            ) : (
+                              <span className="text-xs text-gray-400 font-mono">—</span>
+                            )}
+                          </td>
+                          <td className="py-4 px-6 text-xs max-w-xs truncate" title={inq.centers.join(", ")}>
+                            {inq.centers.join(", ")}
+                          </td>
+                          <td className="py-4 px-6 text-center">
+                            {inq.status === "synced" ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700">
+                                <Check className="w-3.5 h-3.5" /> Synced
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                                <AlertCircle className="w-3.5 h-3.5" /> Pending
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={7} className="py-12 text-center text-gray-400 font-medium">
+                          {inquiries.length === 0 ? "No student inquiries received yet." : "No matching inquiries found."}
                         </td>
                       </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center text-gray-400 font-medium">
-                        {inquiries.length === 0 ? "No student inquiries received yet." : "No matching inquiries found."}
-                      </td>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              /* Scholarship Test Registrations Table */
+              <div className="overflow-x-auto -mx-6 sm:mx-0">
+                <table id="scholarship-data-table" className="w-full text-left text-sm font-sans border-collapse">
+                  <thead>
+                    <tr className="border-b border-gray-100 bg-gray-50/50 text-gray-500 font-medium text-xs font-mono uppercase tracking-wider">
+                      <th className="py-3 px-6">Date (IST)</th>
+                      <th className="py-3 px-6">Time (IST)</th>
+                      <th className="py-3 px-6">Name</th>
+                      <th className="py-3 px-6">Contact Number</th>
+                      <th className="py-3 px-6">Standard</th>
+                      <th className="py-3 px-6">School (CBSE)</th>
+                      <th className="py-3 px-6 text-center">Sync Status</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {filteredScholarships.length > 0 ? (
+                      filteredScholarships.map((reg) => {
+                        const formatted = formatISTDateAndTime(reg.timestamp);
+                        return (
+                          <tr id={`sch-row-${reg.id}`} key={reg.id} className="hover:bg-gray-50/50 transition duration-150 text-gray-700">
+                            <td className="py-4 px-6 font-mono text-xs whitespace-nowrap text-gray-500 tabular-nums">
+                              {reg.date || formatted.date}
+                            </td>
+                            <td className="py-4 px-6 font-mono text-xs whitespace-nowrap text-gray-500 tabular-nums">
+                              {reg.time || formatted.time}
+                            </td>
+                            <td className="py-4 px-6 font-semibold text-gray-900">{reg.name}</td>
+                            <td className="py-4 px-6 font-mono text-sm font-medium tabular-nums">{reg.mobile}</td>
+                            <td className="py-4 px-6">
+                              <span className="text-xs font-semibold text-purple-700">{reg.standard}</span>
+                            </td>
+                            <td className="py-4 px-6 text-xs max-w-xs truncate" title={reg.school}>
+                              {reg.school}
+                            </td>
+                            <td className="py-4 px-6 text-center">
+                              {reg.status === "synced" ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700">
+                                  <Check className="w-3.5 h-3.5" /> Synced
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                                  <AlertCircle className="w-3.5 h-3.5" /> Pending
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={7} className="py-12 text-center text-gray-400 font-medium">
+                          {scholarships.length === 0
+                            ? "No Scholarship Test registrations received yet."
+                            : "No matching registrations found."}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
           </div>
 

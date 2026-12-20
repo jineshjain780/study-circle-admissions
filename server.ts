@@ -11,6 +11,7 @@ app.use(express.json());
 // Paths for JSON storage
 const DATA_DIR = path.join(process.cwd(), "data");
 const INQUIRIES_FILE = path.join(DATA_DIR, "inquiries.json");
+const SCHOLARSHIP_FILE = path.join(DATA_DIR, "scholarship.json");
 const CONFIG_FILE = path.join(DATA_DIR, "config.json");
 
 // Ensure data directory exists
@@ -20,6 +21,7 @@ if (!fs.existsSync(DATA_DIR)) {
 
 // In-memory fallback if file system acts up
 let inquiries: any[] = [];
+let scholarshipRegistrations: any[] = [];
 let sheetConfig = { spreadsheetId: null, spreadsheetUrl: null };
 
 // Load initially
@@ -32,6 +34,17 @@ try {
   }
 } catch (err) {
   console.error("Failed to load inquiries.json, using in-memory store:", err);
+}
+
+try {
+  if (fs.existsSync(SCHOLARSHIP_FILE)) {
+    const raw = fs.readFileSync(SCHOLARSHIP_FILE, "utf-8");
+    scholarshipRegistrations = JSON.parse(raw);
+  } else {
+    fs.writeFileSync(SCHOLARSHIP_FILE, JSON.stringify([], null, 2));
+  }
+} catch (err) {
+  console.error("Failed to load scholarship.json, using in-memory store:", err);
 }
 
 try {
@@ -54,6 +67,15 @@ const saveInquiries = () => {
   }
 };
 
+// Helper to save scholarship registrations
+const saveScholarships = () => {
+  try {
+    fs.writeFileSync(SCHOLARSHIP_FILE, JSON.stringify(scholarshipRegistrations, null, 2));
+  } catch (err) {
+    console.error("Failed to write to scholarship.json:", err);
+  }
+};
+
 // Helper to save config
 const saveConfig = () => {
   try {
@@ -62,6 +84,18 @@ const saveConfig = () => {
     console.error("Failed to write to config.json:", err);
   }
 };
+
+// Shared 10-digit Indian mobile validation
+function isValidMobile(num: unknown): boolean {
+  if (typeof num !== "string" && typeof num !== "number") return false;
+  const cleaned = String(num).replace(/\D/g, "");
+  if (cleaned.length !== 10) return false;
+  if (cleaned[0] === "0") return false;
+  if (cleaned.split("").every(ch => ch === cleaned[0])) return false;
+  return true;
+}
+
+const VALID_SCHOLARSHIP_STANDARDS = new Set(["8th", "9th", "10th", "11th"]);
 
 // Robust IST date and time formatter that does not rely on Node's timezone database (supports all container environments)
 function formatISTDateAndTime(timestamp: string) {
@@ -215,6 +249,124 @@ app.post("/api/inquiries/sync-status", (req, res) => {
   });
 
   saveInquiries();
+  res.json({ success: true, updatedCount: ids.length });
+});
+
+// Scholarship Test Registration Routes
+app.get("/api/scholarship", (req, res) => {
+  res.json(scholarshipRegistrations);
+});
+
+app.post("/api/scholarship", async (req, res) => {
+  const { name, mobile, standard, school, boardConfirmed } = req.body ?? {};
+  const trimmedName = typeof name === "string" ? name.trim() : "";
+  const cleanedMobile = typeof mobile === "string" || typeof mobile === "number"
+    ? String(mobile).replace(/\D/g, "")
+    : "";
+  const trimmedStandard = typeof standard === "string" ? standard.trim() : "";
+  const trimmedSchool = typeof school === "string" ? school.trim() : "";
+
+  if (!trimmedName) {
+    res.status(400).json({ error: "Please enter the student's full name." });
+    return;
+  }
+  if (!isValidMobile(cleanedMobile)) {
+    res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+    return;
+  }
+  if (!VALID_SCHOLARSHIP_STANDARDS.has(trimmedStandard)) {
+    res.status(400).json({ error: "Please select a standard between 8th and 11th." });
+    return;
+  }
+  if (!trimmedSchool) {
+    res.status(400).json({ error: "Please select or enter a CBSE school in Surat." });
+    return;
+  }
+  if (boardConfirmed !== true) {
+    res.status(400).json({ error: "Please confirm that the student studies in a CBSE school in Surat." });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  const { date: istDate, time: istTime } = formatISTDateAndTime(nowIso);
+
+  const newRegistration = {
+    id: `sch_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    timestamp: nowIso,
+    date: istDate,
+    time: istTime,
+    name: trimmedName,
+    mobile: cleanedMobile,
+    standard: trimmedStandard,
+    school: trimmedSchool,
+    boardConfirmed: true,
+    status: "pending"
+  };
+
+  scholarshipRegistrations.unshift(newRegistration);
+  saveScholarships();
+
+  // Auto-sync to the "Scholarship Test" tab of the existing Google Sheet via the same webhook URL
+  const webhookUrl = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
+  if (webhookUrl) {
+    try {
+      const delimiter = webhookUrl.includes("?") ? "&" : "?";
+      const targetUrl = `${webhookUrl}${delimiter}_cb=${Date.now()}`;
+
+      const response = await fetch(targetUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+          "Pragma": "no-cache",
+          "Expires": "0"
+        },
+        body: JSON.stringify({
+          type: "scholarship",
+          id: newRegistration.id,
+          date: istDate,
+          time: istTime,
+          timestamp: `${istDate}, ${istTime}`,
+          name: newRegistration.name,
+          mobile: newRegistration.mobile,
+          standard: newRegistration.standard,
+          school: newRegistration.school,
+          board: "CBSE (Surat)",
+          eligibility: "CBSE Student (Surat)"
+        })
+      });
+
+      const isSuccessStatus = response.ok || [200, 201, 301, 302, 303, 307, 308].includes(response.status);
+      if (isSuccessStatus) {
+        newRegistration.status = "synced";
+        saveScholarships();
+        console.log(`Successfully auto-appended scholarship ${newRegistration.id} to Google Sheet Webhook (Status: ${response.status}).`);
+      } else {
+        console.warn(`Scholarship webhook responded with status ${response.status} for ${newRegistration.id}`);
+      }
+    } catch (err) {
+      console.error("Failed to auto-sync scholarship registration with Google Sheet Webhook:", err);
+    }
+  }
+
+  res.status(201).json(newRegistration);
+});
+
+app.post("/api/scholarship/sync-status", (req, res) => {
+  const { ids, status } = req.body ?? {};
+  if (!Array.isArray(ids)) {
+    res.status(400).json({ error: "ids must be an array" });
+    return;
+  }
+
+  scholarshipRegistrations = scholarshipRegistrations.map(reg => {
+    if (ids.includes(reg.id)) {
+      return { ...reg, status: status || "synced" };
+    }
+    return reg;
+  });
+
+  saveScholarships();
   res.json({ success: true, updatedCount: ids.length });
 });
 

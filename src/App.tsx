@@ -1,30 +1,41 @@
 import { useState, useEffect } from "react";
 import LeadForm from "./components/LeadForm";
 import AdminPanel from "./components/AdminPanel";
+import ScholarshipForm from "./components/ScholarshipForm";
 import heroImg from "./assets/images/study_circle_hero_1779977191260.png";
-import { 
-  Compass, 
-  MapPin, 
-  ShieldCheck, 
-  Star, 
-  GraduationCap, 
-  Users, 
-  Settings, 
+import {
+  MapPin,
+  ShieldCheck,
+  Star,
+  GraduationCap,
+  Users,
+  Settings,
   Activity,
   Sparkles,
-  BookOpen
+  BookOpen,
+  ArrowRight,
+  Award,
 } from "lucide-react";
 
 export default function App() {
-  const [viewMode, setViewMode] = useState<"landing" | "admin">("landing");
+  const [viewMode, setViewMode] = useState<"landing" | "scholarship" | "admin">("landing");
   const [lastSubmittedInquiry, setLastSubmittedInquiry] = useState<any>(null);
 
   useEffect(() => {
-    // Check if '?admin=true' or similar is defined to toggle dashboard silently
-    if (window.location.search.includes("admin=true") || window.location.hash.includes("admin=true")) {
+    const search = window.location.search;
+    const hash = window.location.hash;
+    // Direct shareable links: '?scholarship=true' / '#scholarship' or '?admin=true'
+    if (search.includes("admin=true") || hash.includes("admin=true")) {
       setViewMode("admin");
+    } else if (search.includes("scholarship=true") || hash.includes("scholarship")) {
+      setViewMode("scholarship");
     }
   }, []);
+
+  const openScholarshipView = () => {
+    setViewMode("scholarship");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const handleFormSuccess = (data: any) => {
     setLastSubmittedInquiry(data);
@@ -54,17 +65,41 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="text-xs bg-purple-50 text-purple-700 font-semibold py-1.5 px-3 rounded-full flex items-center gap-1.5 border border-purple-100/50">
-              <MapPin className="w-3.5 h-3.5 text-purple-500" />
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden sm:inline-flex text-xs text-gray-500 font-medium items-center gap-1 whitespace-nowrap">
+              <MapPin className="w-3.5 h-3.5 text-purple-600" />
               <span>Surat, Gujarat</span>
             </span>
-            
+
+            {viewMode === "landing" && (
+              <button
+                id="header-scholarship-btn"
+                type="button"
+                onClick={openScholarshipView}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-purple-600 hover:bg-purple-700 active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-purple-200"
+              >
+                <Award className="w-3.5 h-3.5 shrink-0" />
+                <span>Scholarship Test</span>
+              </button>
+            )}
+
+            {viewMode === "scholarship" && (
+              <button
+                id="header-back-from-scholarship-btn"
+                type="button"
+                onClick={() => setViewMode("landing")}
+                className="text-xs sm:text-sm font-semibold text-purple-600 hover:bg-purple-50 border border-purple-200 rounded-xl py-2 px-3.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Admissions Form
+              </button>
+            )}
+
             {viewMode === "admin" && (
               <button
                 id="header-back-to-landing-btn"
+                type="button"
                 onClick={() => setViewMode("landing")}
-                className="text-xs font-semibold text-purple-600 hover:bg-purple-50 border border-purple-200 rounded-full py-1.5 px-3.5 transition cursor-pointer"
+                className="text-xs sm:text-sm font-semibold text-purple-600 hover:bg-purple-50 border border-purple-200 rounded-xl py-2 px-3.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Landing Page
               </button>
@@ -79,6 +114,13 @@ export default function App() {
           <div className="py-6">
             <AdminPanel onBackToLanding={() => setViewMode("landing")} />
           </div>
+        ) : viewMode === "scholarship" ? (
+          <section
+            id="scholarship-view"
+            className="min-h-[calc(100vh-140px)] bg-slate-50/40 px-4 py-6 sm:py-10"
+          >
+            <ScholarshipForm onBackToLanding={() => setViewMode("landing")} />
+          </section>
         ) : (
           /* PRIMARY VISITOR LANDING VIEW */
           <div id="landing-hero-view" className="relative overflow-hidden bg-gradient-to-b from-purple-50/10 to-transparent">
@@ -114,7 +156,24 @@ export default function App() {
                       Admissions available only for students residing or studying in Surat, Gujarat.
                     </span>
                   </div>
-                  
+
+                  {/* Hero Scholarship Test Call-to-Action */}
+                  <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-2.5 justify-center lg:justify-start">
+                    <button
+                      id="hero-scholarship-btn"
+                      type="button"
+                      onClick={openScholarshipView}
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-[0.98] text-white text-sm font-semibold shadow-sm transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-purple-200"
+                    >
+                      <Award className="w-4 h-4 shrink-0" />
+                      <span>Apply for Scholarship Test</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </button>
+                    <span className="text-xs text-gray-500 font-medium whitespace-nowrap">
+                      CBSE Students · Classes 8th to 11th
+                    </span>
+                  </div>
+
                 </div>
 
                 {/* Right Column: Centered Compact Lead Form (Cols 8 to 12) */}

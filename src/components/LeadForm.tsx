@@ -167,13 +167,17 @@ export default function LeadForm({ onSuccess }: LeadFormProps) {
         })
       });
 
+      const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error("Failed to submit inquiry. Please try again.");
+        const fallbackMsg =
+          response.status === 404
+            ? "Inquiry endpoint (/api/inquiries) not found on this server (404). Make sure api/inquiries.ts is deployed."
+            : `Failed to submit inquiry (HTTP ${response.status}). Please try again.`;
+        throw new Error(payload?.error || fallbackMsg);
       }
 
-      const savedData = await response.json();
       setIsSuccess(true);
-      onSuccess(savedData);
+      onSuccess(payload);
     } catch (err: any) {
       setError(err.message || "Something went wrong. Please check your network connection.");
     } finally {
